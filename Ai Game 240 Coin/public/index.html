@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>240 Coins: Online</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;600;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    <style>
+        /* CSS เดิม + ปรับปรุง */
+        :root { --bg: #121212; --surface: #1e1e1e; --primary: #ffd700; --danger: #ff4757; --text: #fff; --font: 'Kanit'; }
+        [data-theme="casino"] { --bg: #0a3d24; --surface: #0f4d2e; --primary: #d4af37; }
+        [data-theme="ocean"] { --bg: #0f172a; --surface: #1e293b; --primary: #38bdf8; }
+        
+        body { background: var(--bg); color: var(--text); font-family: var(--font); margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
+        .screen { display: none; flex: 1; flex-direction: column; padding: 20px; align-items: center; justify-content: center; }
+        .screen.active { display: flex; }
+        .card { background: var(--surface); border-radius: 15px; padding: 20px; width: 100%; max-width: 400px; box-sizing: border-box; margin-bottom: 15px; text-align: center; border: 1px solid rgba(255,255,255,0.1); }
+        .btn { background: var(--primary); color: #000; border: none; padding: 15px; border-radius: 50px; width: 100%; max-width: 300px; font-weight: bold; font-size: 1.1rem; cursor: pointer; margin-top: 10px; }
+        input { background: rgba(255,255,255,0.1); border: 1px solid #555; padding: 12px; border-radius: 10px; color: white; width: 100%; box-sizing: border-box; margin-bottom: 10px; text-align: center; font-size: 1.1rem; }
+        
+        .player-list { width: 100%; max-width: 400px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .p-item { background: var(--surface); padding: 10px; border-radius: 10px; border: 2px solid transparent; }
+        .p-item.ready { border-color: #2ed573; background: rgba(46, 213, 115, 0.1); }
+        .p-item.dead { opacity: 0.5; filter: grayscale(1); border-color: var(--danger); }
+        
+        .big-number { font-size: 4rem; font-weight: 800; color: var(--primary); margin: 10px 0; }
+        .logo { font-size: 1.5rem; font-weight: 800; color: var(--primary); margin-bottom: 20px; text-transform: uppercase; }
+        
+        .theme-btn { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; display: inline-block; margin: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="screen-login" class="screen active">
+        <div class="logo">240 Coins Online</div>
+        <div class="card">
+            <input type="text" id="username" placeholder="ชื่อของคุณ">
+            <hr style="border:0; border-top:1px solid #444; margin:15px 0;">
+            <h3>สร้างห้องใหม่</h3>
+            <input type="text" id="create-pass" placeholder="ตั้งรหัสผ่านห้อง (ถ้ามี)">
+            <button class="btn" onclick="createRoom()">👑 สร้างห้อง</button>
+            <hr style="border:0; border-top:1px solid #444; margin:15px 0;">
+            <h3>เข้าร่วมห้อง</h3>
+            <input type="text" id="join-code" placeholder="ใส่รหัสห้อง (Room Code)" style="text-transform:uppercase;">
+            <input type="text" id="join-pass" placeholder="รหัสผ่าน (ถ้ามี)">
+            <button class="btn" style="background:var(--surface); color:white; border:1px solid #555;" onclick="joinRoom()">🚀 เข้าร่วม</button>
+        </div>
+        <div style="margin-top:20px;">
+            <div class="theme-btn" style="background:#121212;" onclick="setTheme('default')"></div>
+            <div class="theme-btn" style="background:#0a3d24;" onclick="setTheme('casino')"></div>
+            <div class="theme-btn" style="background:#0f172a;" onclick="setTheme('ocean')"></div>
+        </div>
+        <div style="margin-top:20px; font-size:0.8rem; opacity:0.5;">Created by TaeChawankon</div>
+    </div>
+
+    <div id="screen-wait" class="screen">
+        <div class="logo">Room: <span id="room-code-display" style="color:#fff;"></span></div>
+        <div class="card">
+            <h3>ผู้เล่นในห้อง (<span id="p-count">0</span>)</h3>
+            <div id="lobby-list" style="display:flex; flex-direction:column; gap:5px;"></div>
+        </div>
+        <div id="host-controls" style="display:none; width:100%; text-align:center;">
+            <button class="btn" onclick="socket.emit('start_game', currentRoomId)">🔥 เริ่มเกม</button>
+        </div>
+        <div id="client-wait" style="display:none; opacity:0.7;">รอหัวหน้าห้องเริ่มเกม...</div>
+    </div>
+
+    <div id="screen-game" class="screen">
+        <div style="position:absolute; top:20px; right:20px; font-weight:bold;">Round <span id="r-num">1</span>/6</div>
+        <div class="card">
+            <div style="font-size:0.9rem; opacity:0.7;">SAFE NUMBER</div>
+            <div class="big-number" id="safe-val">--</div>
+            <div style="font-size:0.8rem;">รวมกันให้ถึงเลขนี้!</div>
+        </div>
+        <div class="player-list" id="game-plist"></div>
+        
+        <div class="card" style="margin-top:20px; border-color:var(--primary);">
+            <h3>ลงเงิน (เหลือ: <span id="my-coins">240</span>)</h3>
+            <input type="number" id="bet-input" placeholder="0">
+            <div style="display:flex; gap:5px; justify-content:center;">
+                <button onclick="setBet(0)" style="padding:5px 10px; border-radius:10px; border:none;">0</button>
+                <button onclick="setBet(10)" style="padding:5px 10px; border-radius:10px; border:none;">10</button>
+                <button onclick="setBet(50)" style="padding:5px 10px; border-radius:10px; border:none;">50</button>
+                <button onclick="setBet('max')" style="padding:5px 10px; border-radius:10px; border:none;">Max</button>
+            </div>
+            <button class="btn" id="btn-submit" onclick="submitBet()">ยืนยัน</button>
+        </div>
+    </div>
+
+    <div id="screen-result" class="screen">
+        <h1 id="res-title">--</h1>
+        <div class="card">
+            <div style="display:flex; justify-content:space-between;"><span>เลขจริง (True)</span><span id="res-true" style="font-weight:bold;">--</span></div>
+            <div style="display:flex; justify-content:space-between;"><span>ลงรวมกัน</span><span id="res-total" style="font-weight:bold; color:var(--primary);">--</span></div>
+        </div>
+        <button class="btn" id="btn-next" onclick="socket.emit('next_round_confirm', currentRoomId)" style="display:none;">ไปต่อ</button>
+        <div id="wait-next" style="display:none;">รอ Host กดไปต่อ...</div>
+    </div>
+
+    <div id="screen-end" class="screen">
+        <h1>🏆 จบเกม</h1>
+        <div id="winner-name" style="font-size:2rem; color:var(--primary); font-weight:bold;"></div>
+        <div class="card" style="background:var(--danger);">
+            <h3>บทลงโทษ</h3>
+            <div id="punish-txt" style="font-size:1.5rem; font-weight:bold;"></div>
+        </div>
+        <button class="btn" onclick="location.reload()">หน้าหลัก</button>
+    </div>
+
+    <script>
+        const socket = io();
+        let currentRoomId = "";
+        let myName = "";
+        let isHost = false;
+
+        // --- UI FUNCS ---
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        function setTheme(t) {
+            if(t==='default') document.body.removeAttribute('data-theme');
+            else document.body.setAttribute('data-theme', t);
+        }
+
+        function setBet(v) {
+            const max = parseInt(document.getElementById('my-coins').innerText);
+            if(v === 'max') v = max;
+            document.getElementById('bet-input').value = v;
+        }
+
+        // --- SOCKET ACTIONS ---
+        function createRoom() {
+            myName = document.getElementById('username').value;
+            if(!myName) return alert("ใส่ชื่อก่อน!");
+            socket.emit('create_room', { playerName: myName, password: document.getElementById('create-pass').value });
+        }
+
+        function joinRoom() {
+            myName = document.getElementById('username').value;
+            const code = document.getElementById('join-code').value.toUpperCase();
+            if(!myName || !code) return alert("ใส่ชื่อและรหัสห้อง!");
+            currentRoomId = code;
+            socket.emit('join_room', { 
+                roomId: code, 
+                password: document.getElementById('join-pass').value,
+                playerName: myName
+            });
+        }
+
+        function submitBet() {
+            const val = parseInt(document.getElementById('bet-input').value) || 0;
+            document.getElementById('btn-submit').disabled = true;
+            document.getElementById('btn-submit').innerText = "รอเพื่อน...";
+            socket.emit('submit_bet', { roomId: currentRoomId, amount: val });
+        }
+
+        // --- SOCKET LISTENERS ---
+        socket.on('error_msg', (msg) => alert(msg));
+
+        socket.on('update_room', (data) => {
+            currentRoomId = data.roomId;
+            isHost = (socket.id === data.host);
+            
+            // Wait Screen Logic
+            document.getElementById('room-code-display').innerText = data.roomId;
+            const list = document.getElementById('lobby-list');
+            list.innerHTML = '';
+            document.getElementById('p-count').innerText = data.players.length;
+            
+            data.players.forEach(p => {
+                list.innerHTML += `<div style="padding:10px; background:rgba(255,255,255,0.1); border-radius:5px;">${p.name}</div>`;
+            });
+
+            if(document.getElementById('screen-login').classList.contains('active')) {
+                showScreen('screen-wait');
+            }
+
+            if(isHost) {
+                document.getElementById('host-controls').style.display = 'block';
+                document.getElementById('client-wait').style.display = 'none';
+                document.getElementById('btn-next').style.display = 'block';
+                document.getElementById('wait-next').style.display = 'none';
+            } else {
+                document.getElementById('host-controls').style.display = 'none';
+                document.getElementById('client-wait').style.display = 'block';
+                document.getElementById('btn-next').style.display = 'none';
+                document.getElementById('wait-next').style.display = 'block';
+            }
+
+            // Game Screen Logic (Update statuses)
+            const gList = document.getElementById('game-plist');
+            gList.innerHTML = '';
+            data.players.forEach(p => {
+                let status = p.dead ? "💀" : (p.bet ? "✅" : "⏳");
+                let cls = p.dead ? "dead" : (p.bet ? "ready" : "");
+                
+                // Update my coins if it's me
+                if(p.id === socket.id) {
+                    document.getElementById('my-coins').innerText = p.coins;
+                    if(p.dead) {
+                        document.getElementById('bet-input').disabled = true;
+                        document.getElementById('btn-submit').innerText = "💀 คุณตายแล้ว";
+                    }
+                }
+
+                gList.innerHTML += `
+                    <div class="p-item ${cls}">
+                        <div style="font-weight:bold;">${p.name}</div>
+                        <div>${status}</div>
+                    </div>
+                `;
+            });
+        });
+
+        socket.on('round_start', (data) => {
+            document.getElementById('r-num').innerText = data.round;
+            document.getElementById('safe-val').innerText = data.safeVal;
+            
+            // Reset UI
+            document.getElementById('bet-input').value = '';
+            document.getElementById('btn-submit').disabled = false;
+            document.getElementById('btn-submit').innerText = "ยืนยัน";
+            
+            showScreen('screen-game');
+        });
+
+        socket.on('show_result', (data) => {
+            document.getElementById('res-true').innerText = data.trueVal;
+            document.getElementById('res-total').innerText = data.totalBet;
+            
+            const title = document.getElementById('res-title');
+            if(data.passed) {
+                title.innerText = "ผ่านฉลุย! 🎉";
+                title.style.color = "#2ed573";
+                confetti();
+            } else {
+                title.innerText = "ระเบิด! 💥";
+                title.style.color = "#ff4757";
+            }
+            showScreen('screen-result');
+        });
+
+        socket.on('game_over', (data) => {
+            // Find winner
+            let winner = data.players.sort((a,b) => b.coins - a.coins)[0];
+            document.getElementById('winner-name').innerText = `👑 ${winner.name} (${winner.coins})`;
+            
+            const punishes = ["ลุกนั่ง", "วิดพื้น", "ดีดมะกอก", "Plank (วิ)"];
+            const p = punishes[Math.floor(Math.random() * punishes.length)];
+            document.getElementById('punish-txt').innerText = `${p} x ${winner.coins}`;
+            
+            showScreen('screen-end');
+        });
+
+    </script>
+</body>
+</html>
